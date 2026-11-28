@@ -636,6 +636,12 @@ dialog.inst{max-width:440px;padding:18px 20px}
 @media (display-mode: standalone){body{padding-top:max(10px, env(safe-area-inset-top))}}
 @media (min-width:1100px){.cp-sq{grid-template-columns:repeat(6,minmax(0,1fr))}.cp-sq .r{font-size:11px}}
 @media (max-width:640px){.cp-sq{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.pr-card{margin-bottom:10px;border-left:4px solid var(--hrv)}
+.pr-r{display:grid;grid-template-columns:10px 1fr auto;gap:10px;align-items:center;padding:7px 0;border-bottom:1px solid var(--soft)}
+.pr-r>i{width:10px;height:10px;border-radius:50%}
+.pr-r b{font-size:13.5px;display:block}.pr-r span{font-size:12px;color:var(--muted)}
+.pr-v{text-align:right;font-weight:700;font-size:15px;white-space:nowrap}.pr-v small{display:block;font:600 10.5px Inter,sans-serif;color:#8A5A00;background:#FFF4D6;border-radius:999px;padding:1px 7px;margin-top:2px}
+.pr-f{font-size:13px;line-height:1.55;margin:8px 0 0;color:var(--ink2)}
 </style>
 </head>
 <body>
@@ -738,6 +744,7 @@ const r1 = v => v == null ? null : Math.round(v * 10) / 10;
 const nfp = (v, d = 0) => Number(v).toLocaleString('pt-BR', {minimumFractionDigits: d, maximumFractionDigits: d});
 const isD = k => /^\d{4}-\d{2}-\d{2}$/.test(k);
 const num = v => { if (v && typeof v === 'object') { for (const k of ['value', 'total', 'count']) if (typeof v[k] === 'number') return v[k]; return null; } return typeof v === 'number' ? v : null; };
+const TROCA = '2026-11-10', VENU0 = '2026-11-11';   // v20: troca do Forerunner 245 pelo Venu 4 (tarde de 10/11); médias do Venu 4 a partir de 11/11
 const prop = v => ok(v) ? v / 100 : null;                    // robô grava %, painel usa proporção
 const tsLocal = v => {                                          // "hora local como UTC" (padrão Garmin)
 if (v == null) return null;
@@ -774,6 +781,8 @@ bbMax: x.bodyBatteryHighestValue ?? null, bbMin: x.bodyBatteryLowestValue ?? nul
 bbDrained: x.bodyBatteryDrainedValue ?? null, bbLatest: x.bodyBatteryMostRecentValue ?? null,
 imMod: x.moderateIntensityMinutes ?? 0, imVig: x.vigorousIntensityMinutes ?? 0, imGoal: x.intensityMinutesGoal ?? 150,
 resp: x.avgWakingRespirationValue ?? null, calActive: x.activeKilocalories ?? null, calTotal: x.totalKilocalories ?? null, spo2: x.avgSpO2 ?? null,
+activeDur: x.activityStressDuration ?? null, floors: x.floorsAscended ?? null, wear: x.wearSeconds ?? null, stressQ: x.stressQualifier || null,
+bbEvents: Array.isArray(x.bodyBatteryEventos) ? x.bodyBatteryEventos : null, bbFeedback: x.bodyBatteryFeedback || null,
 };
 });
 Object.entries(fb.sleep || {}).forEach(([k, x]) => {
@@ -786,11 +795,14 @@ spo2: x.averageSpO2Value ?? null, resp: x.averageRespirationValue ?? null, unmea
 noite: x.noite || null, spo2Min: x.lowestSpO2Value ?? null, spo2Max: x.highestSpO2Value ?? null,
 respMin: x.lowestRespirationValue ?? null, respMax: x.highestRespirationValue ?? null,
 startGMT: tsLocal(x.sleepStartTimestampGMT), endGMT: tsLocal(x.sleepEndTimestampGMT),
+scoreQ: x.scoreQualifier || null, scores: x.scores || null, need: x.need || null, nextNeed: x.nextNeed || null, align: x.alignment || null,
+awakeCount: x.awakeCount ?? null, avgHR: x.avgHeartRate ?? null, breath: x.breathingDisruptionSeverity || null, gFeedback: x.sleepScoreFeedback || null,
 };
 });
 const activities = Object.values(fb.activities || {}).filter(a => a && a.startTimeLocal && a.activityId).map(a => {
 const o = {...a};
 o.type = a.type || 'other';
+if (o.activityName != null) o.activityName = String(o.activityName).replace(/[<>&"\u0000-\u001f]/g, '').slice(0, 120);   // v20: nome limpo antes de ir para a tela
 const fz = (fb.fit || {})[String(a.activityId)]; o.fit = fz && Array.isArray(fz.hr1m) ? fz : null;
 const ex = a.exerciseSets || a.summarizedExerciseSets;
 if (Array.isArray(ex) && ex.length) o.sets = ex.map(s => ({cat: s.category || s.cat || 'UNKNOWN', reps: s.reps ?? 0, sets: s.sets ?? 0, maxWeight: s.maxWeight ?? 0}));
@@ -816,7 +828,11 @@ const zones = Array.isArray(prof.hrZones) ? prof.hrZones : Object.values(prof.hr
 const meta = fb.meta || {};
 const gen = (meta.ultimoSucesso || meta.ultimaExecucao || now.toISOString()).slice(0, 16);
 const genLocal = (() => { const t = new Date(meta.ultimoSucesso || meta.ultimaExecucao || now); return isNaN(t) ? gen : `${iso(t)}T${pad(t.getHours())}:${pad(t.getMinutes())}`; })();
-return {generated: genLocal, activities, daily, sleep, hrv: {}, weight, intraday,
+const hrv = {};
+Object.entries(fb.hrv || {}).forEach(([k, x]) => { if (!isD(k) || !x || !ok(x.last)) return;
+hrv[k] = {date: k, last: x.last, weekly: x.weekly ?? null, high5: x.high5 ?? null, status: x.status || null, feedback: x.feedback || null,
+baseline: x.baseline || null, temBaseline: !!x.temBaseline, leituras: Array.isArray(x.leituras) ? x.leituras : []}; });
+return {generated: genLocal, activities, daily, sleep, hrv, weight, intraday,
 profile: {hrZones: zones, fitnessAge: prof.fitnessAge || (prof.age ? {chronologicalAge: prof.age} : null)}, meta};
 }
 
@@ -874,6 +890,22 @@ return {...base, load: r1(trimpExp(min, h)), src: 'estimado', rpe, rpeAssumed: r
 }
 return {...base, load: 0, src: 'sem_fc'};
 };
+// v20 · necessidade de sono da Garmin (minutos) e HRV contra a faixa da Garmin ou contra as suas noites
+const needSec = v => !ok(v) || v <= 0 ? null : v >= 3600 ? v : v * 60;
+const HV = D.hrv || {}, HVK = Object.keys(HV).filter(z => z >= VENU0).sort();
+const hrvInfo = k => {
+const h = HV[k]; if (!h) return null;
+const prev = HVK.filter(z => z < k).slice(-30).map(z => HV[z].last).filter(ok);
+const m = avg(prev), sd = sdS(prev), n = prev.length, b = h.baseline || {};
+const lo = b.balancedLow, hi = b.balancedUpper;
+let z = null, src = null;
+if (ok(lo) && ok(hi) && hi > lo) { z = (h.last - (lo + hi) / 2) / ((hi - lo) / 2); src = 'garmin'; }
+else if (n >= 21 && sd) { z = (h.last - m) / sd; src = 'propria'; }
+else if (n >= 3 && sd) z = (h.last - m) / sd;
+const ready = src != null;
+return {last: h.last, weekly: h.weekly, status: h.status, temBaseline: h.temBaseline, mean: m, sd, n, z, src, ready,
+diff: ok(m) ? h.last - m : null, score: ready ? clamp(50 + 20 * z, 0, 100) : null, leituras: h.leituras};
+};
 const strainOf = load => Math.min(21, r1(21 * Math.log(1 + (load + P.lifeLoad) / 12) / Math.log(1 + 90 / 12)));
 const needStrain = s => 1.7 / (1 + Math.exp((17 - s) / 3.5)) * 3600;
 const rhrBase = (k, n) => {
@@ -904,13 +936,17 @@ const s = SL[k];
 const napS = s && s.nap ? s.nap : 0;
 const need = {base: bs.s, baseMode: bs.mode, baseN: bs.n, strain: needStrain(ys), strainYesterday: ys, debt, debtNights: dn, naps: napS};
 need.total = need.base + need.strain + need.debt - need.naps;
+need.whoop = need.total; need.src = 'formula';
+const gN = sleepRaw[k] && sleepRaw[k].need ? needSec(sleepRaw[k].need.actual) : null;
+if (gN && gN >= 4 * 3600 && gN <= 13 * 3600) { need.garmin = gN; need.total = gN; need.src = 'garmin'; need.gRaw = sleepRaw[k].need; }
 const slept = s && s.total ? s.total : null;
 const perf = slept != null ? r1(slept / need.total * 100) : null;
 const b30 = rhrBase(k, 30), b14 = rhrBase(k, 14);
 const zOf = b => ok(x.rhr) && ok(b.mean) && b.sd ? (x.rhr - b.mean) / b.sd : null;
 const z30 = zOf(b30), z14 = zOf(b14);
 const rhrScore = z => z == null ? null : clamp(50 - 20 * z, 0, 100);
-const inputs = {hrv: null, rhr: rhrScore(z30), sleep: perf != null ? Math.min(100, perf) : null};
+const hv = hrvInfo(k);
+const inputs = {hrv: hv && hv.ready ? hv.score : null, rhr: rhrScore(z30), sleep: perf != null ? Math.min(100, perf) : null};
 const mix = inp => {
 const w = {}; let tot = 0;
 for (const k2 of ['hrv', 'rhr', 'sleep']) if (inp[k2] != null) { w[k2] = P.weights[k2]; tot += P.weights[k2]; }
@@ -926,11 +962,11 @@ const sl = s && s.total ? {slept: s.total, deep: s.deep, light: s.light, rem: s.
 eff: r1(s.total / (s.total + (s.awake || 0)) * 100), start: s.start, end: s.end, spo2: s.spo2, resp: s.resp, nap: 0, short: false, resumo: false,
 noite: s.noite || null, spo2Min: s.spo2Min, spo2Max: s.spo2Max, respMin: s.respMin, respMax: s.respMax} : null;
 days.push({date: k, rhr: x.rhr ?? null, rhrBase30: b30, rhrBase14: b14, rhrZ: z30, inputs, weights: m30.w, recovery: rec,
-recovery14: m14.rec, band, target, load, strain: strain ?? (daily[k] ? strainOf(0) : null), acts, need, sleep: sl, perf});
+recovery14: m14.rec, hrv: hv, band, target, load, strain: strain ?? (daily[k] ? strainOf(0) : null), acts, need, sleep: sl, perf});
 }
 const last = days[days.length - 1] || {};
 P.baseSleepH = last.need ? last.need.base / 3600 : 8; P.baseMode = last.need ? last.need.baseMode : 'padrão';
-const base = {hrv: {n: 0}, rhr30: last.rhrBase30 || {n: 0}, rhr14: last.rhrBase14 || {n: 0},
+const base = {hrv: {n: HVK.length}, rhr30: last.rhrBase30 || {n: 0}, rhr14: last.rhrBase14 || {n: 0},
 sleep: {n: fullNights.length, naps, median: median(hrs), p75: quant(hrs, 0.75)}};
 // checagem de honestidade
 const comp = fullNights.filter(s => ok(s.deep) && ok(s.light) && ok(s.rem));
@@ -1375,6 +1411,14 @@ const i0 = Math.max(0, b.from), i1 = Math.min(n - 1, b.to);
 if (i1 > i0) { el('rect', {x: X(i0), width: X(i1) - X(i0), y: m.t, height: ih, fill: b.color || 'rgba(109,88,214,.16)'}, svg);
 if (b.label) { const t = el('text', {x: X(i0) + 4, y: m.t + 11, 'font-size': 10.5, fill: b.text || '#B8AEF5', 'font-family': 'Inter'}, svg); t.textContent = b.label; } }
 });
+if (o.x[0] instanceof Date && o.troca !== false) {   // v20: marco da troca de relógio
+const tc = new Date(2026, 10, 10);
+if (tc > o.x[0] && tc <= o.x[n - 1]) {
+const ix = o.x.findIndex(d => d >= tc), px = timeX ? m.l + (tc - o.x[0]) / (o.x[n - 1] - o.x[0]) * iw : X(Math.max(0, ix));
+el('line', {x1: px, x2: px, y1: m.t, y2: m.t + ih, stroke: '#8A4FBF', 'stroke-dasharray': '3 3', 'stroke-width': 1.2, opacity: .85}, svg);
+const tt = el('text', {x: px + 3, y: m.t + 10, 'font-size': 10, fill: '#8A4FBF', 'font-family': 'Inter'}, svg); tt.textContent = '⌚ Venu 4';
+}
+}
 (o.zones || []).forEach(z => {
 const a = Math.max(lo, Math.min(hi, z.from)), b = Math.max(lo, Math.min(hi, z.to));
 if (b > a) el('rect', {x: m.l, width: iw, y: Y(b), height: Y(a) - Y(b), fill: z.color || 'rgba(22,151,122,.10)'}, svg);
@@ -2789,12 +2833,12 @@ const act = (D.insights || []).filter(x => x.active);
 const TC = {good: '#16977A', bad: '#D43F55', neutral: '#3157E0'};
 const secs = [
 ['🔋 Recuperação', [
-L.recovery != null ? `A nota de hoje (<b>${f0(L.recovery)}%</b>) combina a FC de repouso (<b>${L.rhr ?? '–'} bpm</b> contra a sua média de 30 dias de ${f1(b30.mean)} ± ${f1(b30.sd)}, desvio de ${L.rhrZ != null ? nf(L.rhrZ, 2) : '–'} dp → nota ${f0(L.inputs.rhr)}) e o sono (<b>${f0(L.perf)}%</b> da necessidade → nota ${f0(L.inputs.sleep)}). O Forerunner 245 não mede VFC, então cada entrada pesa 50%.` : 'Sem recuperação calculada para hoje.',
+L.recovery != null ? `A nota de hoje (<b>${f0(L.recovery)}%</b>) combina a FC de repouso (<b>${L.rhr ?? '–'} bpm</b> contra a sua média de 30 dias de ${f1(b30.mean)} ± ${f1(b30.sd)}, desvio de ${L.rhrZ != null ? nf(L.rhrZ, 2) : '–'} dp → nota ${f0(L.inputs.rhr)}) e o sono (<b>${f0(L.perf)}%</b> da necessidade → nota ${f0(L.inputs.sleep)}). ${L.hrv && L.hrv.ready ? `A HRV da noite (${nf(L.hrv.last)} ms) também entra, com peso de 50%.` : `A HRV ainda está em calibração (${L.hrv ? L.hrv.n : 0} noites com o Venu 4), então FC e sono pesam 50% cada.`}` : 'Sem recuperação calculada para hoje.',
 `Média da última semana: <b>${f0(S.r7)}%</b>, contra ${f0(S.rp7)}% na semana anterior.${L.recovery14 != null ? ` Com a base de 14 dias, a nota de hoje seria ${f0(L.recovery14)}%${Math.abs(L.recovery14 - L.recovery) > 10 ? ': as bases discordam, sinal de que a sua FC de repouso está em tendência' : ''}.` : ''}`,
 'Faixas: 67–100 verde (treino forte cabe) · 34–66 amarelo (moderado) · 0–33 vermelho (descanso ativo).']],
 ['😴 Sono e necessidade', [
 `Nas últimas ${S.n7} noites você dormiu em média <b>${hm(S.slept7)}</b> contra uma necessidade média de <b>${hm(S.need7)}</b>, acumulando <b>${hm(S.debt7)}</b> de dívida. ${S.low7} noite(s) ficaram abaixo de 85% da necessidade.`,
-`A necessidade parte da sua base (${hm(P.baseSleepH * 3600)}, ${P.baseMode === 'mediana' ? 'a mediana das suas noites, atualizada todo dia' : P.baseMode === 'fixa' ? 'valor fixo definido nos Ajustes' : 'padrão de 8 h até ter 14 noites'}), soma até 1h17 depois de dias de esforço alto e 35% da falta das 3 noites anteriores (no máximo 1h30). Cochilos descontam.`,
+`${S.L.need && S.L.need.src === 'garmin' ? 'A necessidade agora vem da <b>Garmin</b> (ela já considera HRV, treino, histórico de sono e cochilos). Só para comparação, a fórmula Whoop: ' : ''}a necessidade parte da sua base (${hm(P.baseSleepH * 3600)}, ${P.baseMode === 'mediana' ? 'a mediana das suas noites, atualizada todo dia' : P.baseMode === 'fixa' ? 'valor fixo definido nos Ajustes' : 'padrão de 8 h até ter 14 noites'}), soma até 1h17 depois de dias de esforço alto e 35% da falta das 3 noites anteriores (no máximo 1h30). Cochilos descontam.`,
 'Dívida de sono pesa direto na recuperação do dia seguinte: é a alavanca mais rápida quando a nota cai.']],
 ['🏋️ Treino e carga', [
 rt != null ? `A carga dos últimos 7 dias (<b>${f0(S.load7)}</b>) está em <b>${nf(rt, 2)}×</b> a média semanal das 4 semanas anteriores (${f0(S.load4)}). ${rt > 1.5 ? 'Saltos acima de 1,5× elevam o risco de lesão (Gabbett, 2016): segure o volume.' : rt > 1.3 ? 'Acima de 1,3×: aumento rápido, atenção à recuperação.' : rt < 0.8 ? 'Abaixo de 0,8×: treinando menos que o habitual; retome aos poucos.' : 'Dentro da faixa segura de 0,8–1,3×.'}` : 'Ainda sem carga suficiente para comparar.',
@@ -2825,10 +2869,11 @@ B.innerHTML = (div ? `<div class="warnbox">⚠️ <b>As bases discordam:</b> ${f
 <div class="card tablewrap"><h3>O que entrou na nota</h3><table class="tin"><tr><th>Entrada</th><th>Valor</th><th>Sua base</th><th>Desvio</th><th>Nota</th><th>Peso</th></tr>
 <tr><td>❤️ FC de repouso</td><td>${d.rhr ? d.rhr + ' bpm' : '–'}</td><td>${b30.mean ? `${f1(b30.mean)} ± ${f1(b30.sd)}` : '–'}</td><td>${d.rhrZ != null ? nf(d.rhrZ, 2) + ' dp' : '–'}</td><td>${f0(d.inputs.rhr)}</td><td>${w('rhr')}</td></tr>
 <tr><td>😴 Sono</td><td>${d.perf != null ? f0(d.perf) + '%' : '–'}</td><td>${hm(d.need.total)}</td><td>${d.perf != null ? (d.perf >= 100 ? '+' : '') + f0(d.perf - 100) + '%' : '–'}</td><td>${f0(d.inputs.sleep)}</td><td>${w('sleep')}</td></tr>
-<tr><td>💓 VFC</td><td colspan="4" style="text-align:left;font-family:inherit;color:var(--muted)">o Forerunner 245 não mede; peso redistribuído</td><td>0%</td></tr></table>
+${d.hrv ? `<tr><td>💓 HRV</td><td>${nf(d.hrv.last)} ms</td><td>${d.hrv.mean != null ? f0(d.hrv.mean) + (d.hrv.sd ? ' ± ' + f0(d.hrv.sd) : '') : '–'}</td><td>${d.hrv.z != null ? nf(d.hrv.z, 2) + ' dp' : '–'}</td><td>${d.hrv.ready ? f0(d.hrv.score) : '–'}</td><td>${w('hrv')}</td></tr>${d.hrv.ready ? '' : `<tr><td colspan="6" style="text-align:left;font-family:inherit;color:var(--muted)">HRV em calibração (${d.hrv.n} noites com o Venu 4): entra na nota quando a Garmin liberar a faixa de referência ou ao completar 21 noites.</td></tr>`}`
+: `<tr><td>💓 HRV</td><td colspan="4" style="text-align:left;font-family:inherit;color:var(--muted)">sem leitura nesta noite (o Forerunner 245 não media; o Venu 4 mede desde 10/11)</td><td>0%</td></tr>`}</table>
 <p class="read" style="margin-top:10px">${read}</p></div></div>
 ${strip7(R, i, x => x.recovery == null ? '–' : f0(x.recovery) + '%', x => x.recovery == null ? COL.na : BAND[x.band])}
-${formula(`nota_fc     = limitar(50 − 20 × z_fc, 0, 100)   z_fc = (FC_hoje − média_30d) / dp_30d\nnota_sono   = mín(100, desempenho_do_sono_%)\nrecuperação = 0,5 × nota_fc + 0,5 × nota_sono   (sem VFC)\nFaixas: 67–100 verde · 34–66 amarelo · 0–33 vermelho`)}`;
+${formula(`nota_fc     = limitar(50 − 20 × z_fc, 0, 100)   z_fc = (FC_hoje − média_30d) / dp_30d\nnota_sono   = mín(100, desempenho_do_sono_%)\nnota_hrv    = limitar(50 + 20 × z_hrv, 0, 100)   z_hrv pela faixa da Garmin (centro e meia largura) ou pelas suas noites (21+)\nrecuperação = 0,5 × nota_hrv + 0,25 × nota_fc + 0,25 × nota_sono\nHRV ainda em calibração: 0,5 × nota_fc + 0,5 × nota_sono\nnota_sono usa a necessidade de sono da Garmin (a fórmula Whoop fica só como comparação)\nFaixas: 67–100 verde · 34–66 amarelo · 0–33 vermelho`)}`;
 B.querySelector('#cpRing').appendChild(ringSVG(r == null ? 0 : r / 100, c, r == null ? '–' : f0(r) + '%', 'recuperação', false));
 B.querySelector('#cpRing').insertAdjacentHTML('beforeend', `<div class="lbl" style="color:${c}">${r == null ? 'Sem dados' : BANDN[d.band]}</div><div class="sub">${fdy(pd(d.date))}${tgt ? `<br>Meta de esforço: <b>${nf(tgt[0], 1)}–${nf(tgt[1], 1)}</b>` : ''}</div>`);
 bindStrip(B, 'cpSel');
@@ -2890,12 +2935,12 @@ const oxHTML = `<div class="tablewrap"><table class="tin" style="margin-top:8px"
 <p class="note">SpO₂ medido no pulso é sensível a movimento e posição: olhe a média de várias noites. Quedas repetidas abaixo de 90% merecem conversa com um médico.</p>`;
 B.innerHTML = `<h3 style="margin:0 0 2px">Estou dormindo bem?</h3><p class="q">${sqNote}</p><div class="grid g3 cp-sq">${sqK}</div>
 <div class="rv" style="margin-top:10px"><div class="card bigring" id="cpRing"></div>
-<div class="card"><h3>De onde vem a necessidade</h3><table class="need">
+<div class="card"><h3>De onde vem a necessidade</h3><table class="need">${n.src === 'garmin' ? `<tr class="tot"><td style="font-family:inherit">Necessidade da Garmin (principal)</td><td>${hm(n.garmin)}</td></tr><tr><td colspan="2" style="font-family:inherit;color:var(--muted);font-size:12px;text-align:left;padding-top:8px!important">Fórmula Whoop, só para comparação:</td></tr>` : ''}
 <tr><td style="font-family:inherit">Base (${n.baseMode === 'mediana' ? 'sua mediana' : n.baseMode === 'fixa' ? 'valor fixo' : 'padrão'})</td><td>${hm(n.base)}</td></tr>
 <tr><td style="font-family:inherit">Esforço de ontem (${nf(n.strainYesterday, 1)})</td><td>${mm(n.strain)}</td></tr>
 <tr><td style="font-family:inherit">Débito das 3 noites anteriores</td><td>${mm(n.debt)}</td></tr>
 <tr><td style="font-family:inherit">Cochilos</td><td>${n.naps ? '−' + hm(n.naps) : '0'}</td></tr>
-<tr class="tot"><td style="font-family:inherit">= Necessidade</td><td>${hm(n.total)}</td></tr>
+<tr class="tot"><td style="font-family:inherit">${n.src === 'garmin' ? '= Fórmula Whoop' : '= Necessidade'}</td><td>${hm(n.whoop ?? n.total)}</td></tr>
 <tr><td style="font-family:inherit">Dormiu</td><td style="color:${c}">${sl ? hm(sl.slept) : '–'}</td></tr></table>
 ${sl ? `<div class="stages">${stg.map(([nm, v, cc]) => `<div title="${nm}: ${hm(v)}" style="width:${v / tot * 100}%;background:var(${cc})"></div>`).join('')}</div>
 <div class="legend">${stg.map(([nm, v, cc]) => `<span><i style="background:var(${cc});width:10px;height:10px;border-radius:3px"></i>${nm} ${hm(v)} (${nf(v / tot * 100)}%)</span>`).join('')}</div>` : ''}</div></div>
@@ -3012,7 +3057,14 @@ B.innerHTML = `<div class="card"><h3>Ajustes do corpo</h3><p class="q">Altura (p
 <label>🛏️ Base de sono<select id="cpSb"><option value="mediana" ${fixa ? '' : 'selected'}>Minha mediana (atualiza todo dia)</option><option value="fixa" ${fixa ? 'selected' : ''}>Valor fixo</option></select></label>
 <label>Valor fixo (h)<input type="number" id="cpSbH" min="5" max="10" step="0.25" value="${fixa ? C.sonoBase : 8}" ${fixa ? '' : 'disabled'}></label></div>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:center"><button type="button" class="chip on" id="cpSave">Salvar</button><span class="dj-save" aria-live="polite"></span></div>
-<p class="note">A altura entra no % de gordura na hora. A base de sono entra na necessidade de sono depois de clicar em ↻ Recarregar.</p></div>`;
+<p class="note">A altura entra no % de gordura na hora. A base de sono entra na necessidade de sono depois de clicar em ↻ Recarregar.</p></div>
+<div class="card todo-p" style="margin-top:10px"><h3>⏳ Pendência provisória · nova investigação de campos (Venu 4)</h3>
+<p class="q">Quando: depois de pelo menos 1 treino de musculação e 1 corrida ou caminhada com o Venu 4.</p>
+<ol class="inst-l"><li>No GitHub, em <b>garmin-sync/.github/workflows/investigar.yml</b>, trocar <code>TROCA: "2026-11-13"</code> por <code>TROCA: "2026-11-10"</code>.</li>
+<li>Rodar logo depois dos treinos, antes de registrar um Jiu-Jitsu manual: <b>Actions → investigar-campos → Run workflow</b>.</li>
+<li>Em <b>Summary → Artifacts</b>, baixar <b>catalogo-campos</b>, extrair o .zip e anexar o <b>catalogo_campos.md</b> no Copilot.</li>
+<li>O artefato fica disponível por 3 dias.</li></ol>
+<p class="note">Também conferir entre 01/12 e 03/12 se a faixa de referência da HRV já chega (💓 HRV em 📈 Corpo › Recuperação deixa de mostrar “calibração”).</p></div>`;
 B.querySelector('#cpSb').onchange = () => { B.querySelector('#cpSbH').disabled = B.querySelector('#cpSb').value !== 'fixa'; };
 B.querySelector('#cpSave').onclick = () => {
 C.height = DJ.clampN(+B.querySelector('#cpH').value || 178, 120, 230);
@@ -3316,6 +3368,8 @@ const calInp = (key, val, min = START, max = REAL()) => `<label class="nt-cal" t
 const bindCal = (B, key, fn) => { const i = B.querySelector(`[data-cal="${key}"]`); if (i) i.onchange = () => { if (i.value) fn(i.value); }; };
 const capF = s => s ? s.charAt(0).toUpperCase() + s.slice(1) : s;
 function bedTip() {
+const lastS = SLEEP[SLEEP.length - 1], nb = lastS && lastS.nextNeed && lastS.nextNeed.recommendedBedtimeStartMins;   // v20: horário recomendado pela Garmin
+if (nb != null && lastS.date >= iso(addD(TODAY, -1))) return hhmm(nb % 1440);
 const R = D.rss.days, L = R[R.length - 1] || {};
 const s = L.strain || 0, need = (L.need ? L.need.base : 8 * 3600) + 1.7 / (1 + Math.exp((17 - s) / 3.5)) * 3600;
 const ends = SLEEP.filter(x => x.end && x.total >= 4 * 3600).slice(-14).map(x => minOfDay(x.end));
@@ -3369,6 +3423,60 @@ return (man.length ? `Faça ou marque agora: ${man.slice(0, 4).join(', ')}${man.
 }
 
 /* ---------- ☀️ Hoje: card "Como estou" (anéis + curva do dia) ---------- */
+/* ---------- v20 · ☀️ Hoje: prontidão da manhã (P1) ---------- */
+const HRVST = {BALANCED: 'equilibrada', UNBALANCED: 'desequilibrada', LOW: 'baixa', POOR: 'muito baixa', NONE: 'em calibração'};
+function elevRest(ds) {
+const P = D.rss.params;
+const calc = k => {
+const dd = D.intraday && D.intraday[k], x = dayMap[k];
+if (!dd || !x || x.activeDur == null || dd.rhr == null || !(dd.hr || []).length) return null;
+const thr = dd.rhr + 0.3 * (P.hrMax - dd.rhr), t0 = pd(k).getTime();
+const mm = ts => { const d = new Date(ts); return d.toISOString().slice(0, 10) === k ? d.getUTCHours() * 60 + d.getUTCMinutes() : null; };
+const s0 = sleepMap[k], s1 = sleepMap[iso(addD(ymd(k), 1))];
+const wake = s0 && s0.end ? (mm(s0.end) ?? 0) : 0, bed = s1 && s1.start ? (mm(s1.start) ?? 1440) : 1440;
+let all = 0, high = 0;
+dd.hr.forEach(([t, v]) => { const mi = (t - t0) / 60000; if (mi < wake || mi >= bed) return; all++; if (v >= thr) high++; });
+if (all < 200) return null;
+return Math.max(0, high * 2 - x.activeDur / 60);
+};
+const v = calc(ds); if (v == null) return null;
+const hist = []; for (let i = 1; i <= 14; i++) { const w = calc(iso(addD(ymd(ds), -i))); if (w != null) hist.push(w); }
+const md = hist.length >= 3 ? med(hist) : null;
+const st = v < 30 || (md != null && v <= md + 10) ? 'ok' : v >= 60 && (md == null || v >= md + 30) ? 'bad' : 'att';
+return {min: v, med: md, st, n: hist.length};
+}
+function prontidaoHTML(H) {
+const ds = H.ds, r = H.r, x = dayMap[ds] || {}, sl = sleepMap[ds], hv = r && r.hrv, rows = [];
+const ar = (v, inv, thr, u, dec = 0) => v == null ? '' : Math.abs(v) < thr ? '<span class="mt-tr">= no seu normal</span>'
+: `<span class="mt-tr ${(v > 0) !== inv ? 'up' : 'down'}">${v > 0 ? '▲' : '▼'} ${nf(Math.abs(v), dec)}${u}</span>`;
+if (hv) {
+const pd2 = hv.mean ? hv.diff / hv.mean * 100 : null, s2 = pd2 == null ? 'na' : pd2 >= -5 ? 'ok' : pd2 >= -12 ? 'att' : 'bad';
+rows.push({st: s2, i: '💓', t: 'HRV da noite', v: `${nf(hv.last)} ms`,
+c: `${hv.mean != null ? `sua média ${nf(hv.mean)} ms · ${hv.n} noites` : 'primeiras noites'} ${ar(pd2, false, 5, '%')}${HRVST[hv.status] ? ` · Garmin: ${HRVST[hv.status]}` : ''}`,
+tag: hv.ready ? (hv.src === 'garmin' ? 'faixa da Garmin' : 'base própria') : `calibrando · ${hv.n} noites`});
+}
+const p7 = DAYS.filter(d => d.date < ds && d.date >= iso(addD(ymd(ds), -7))).map(d => d.rhr).filter(v => v != null), m7 = p7.length >= 4 ? avg(p7) : null;
+if (x.rhr != null) { const dR = m7 != null ? x.rhr - m7 : null;
+rows.push({st: dR == null ? 'na' : dR <= 2 ? 'ok' : dR <= 5 ? 'att' : 'bad', i: '❤️', t: 'FC de repouso', v: `${x.rhr} bpm`, c: `${m7 != null ? `média dos 7 dias anteriores ${nf(m7, 1)}` : ''} ${ar(dR, true, 2, ' bpm')}`}); }
+if (r && r.sleep && r.perf != null) { const pf = r.perf;
+rows.push({st: pf >= 95 ? 'ok' : pf >= 80 ? 'att' : 'bad', i: '😴', t: 'Sono × necessidade', v: `${hm(r.sleep.slept)} de ${hm(r.need.total)}`,
+c: `${f0(pf)}% ${r.need.src === 'garmin' ? 'da necessidade calculada pela Garmin' : 'da necessidade (fórmula)'}${sl && sl.score != null ? ` · nota do sono ${sl.score}` : ''}`}); }
+const fe = elevRest(iso(addD(ymd(ds), -1)));
+if (fe) rows.push({st: fe.st, i: '🫀', t: 'FC elevada sem movimento (ontem)', v: `≈ ${nf(fe.min)} min`,
+c: fe.med != null ? `seu normal ≈ ${nf(fe.med)} min · ${fe.n} dias` : 'base ainda curta', tag: 'estimativa'});
+if (!rows.length) return '';
+const nn = sl && sl.nextNeed, b0 = nn && nn.recommendedBedtimeStartMins, b1 = nn && nn.recommendedBedtimeEndMins;
+const bed = b0 != null ? `🛏️ Hoje a Garmin recomenda deitar entre <b>${hhmm(b0 % 1440)}</b>${b1 != null ? ` e <b>${hhmm(b1 % 1440)}</b>` : ''}${nn.actual ? ` · necessidade da próxima noite ${hm(nn.actual * 60)}` : ''}.` : '';
+let recL = '';
+if (r && r.recovery != null) {
+const faltam = hv && !hv.ready ? Math.max(0, 21 - hv.n) : null;
+recL = `🔋 Recuperação <b style="color:${BAND[r.band]}">${f0(r.recovery)}%</b> · ${hv && hv.ready ? 'inclui a HRV' : `FC e sono${faltam != null ? `; a HRV entra na nota com a faixa da Garmin ou em ≈ ${faltam} noite(s) (${fd(addD(ymd(ds), faltam))})` : ''}`}.`;
+}
+const att = rows.filter(o => o.st === 'bad' || o.st === 'att');
+return `<div class="card pr-card"><div class="head"><div><h3>🌅 Prontidão da manhã</h3><p class="q" style="margin:0">${att.length ? `${att.length} sinal(is) pedindo atenção.` : 'Todos os sinais no seu normal.'}</p></div></div>
+${rows.map(o => `<div class="pr-r"><i style="background:${COL[o.st]}"></i><div><b>${o.i} ${o.t}</b><span>${o.c}</span></div><div class="pr-v num">${o.v}${o.tag ? `<small>${o.tag}</small>` : ''}</div></div>`).join('')}
+${recL || bed ? `<p class="pr-f">${[recL, bed].filter(Boolean).join('<br>')}</p>` : ''}</div>`;
+}
 function watchHTML(H) {
 const r = H.r, N = (H.sl && H.sl.noite) || {}, BC = {verde: '#3FC59D', amarelo: '#F2B93B', vermelho: '#F2697D'};
 const cell = (l, v, s, c) => `<div><span>${l}</span><b${c ? ` style="color:${c}"` : ''}>${v}</b>${s ? `<small>${s}</small>` : ''}</div>`;
@@ -3458,7 +3566,7 @@ ${refl.pulada ? '<p class="q" style="margin:6px 0 0">Pergunta pulada hoje.</p>' 
 <div class="hj-rs"><button type="button" class="chip on" id="hjReflSave">Salvar resposta</button><span id="hjReflSt" aria-live="polite">${refl.r ? `✓ resposta salva${refl.at ? ' às ' + (() => { const t = new Date(refl.at); return p2(t.getHours()) + ':' + p2(t.getMinutes()); })() : ''}` : ''}</span></div>`}</div>
 </div>`;
 const cols = [show('manha') ? manha : '', show('noite') ? noite : ''].filter(Boolean);
-return watchHTML(H) + (cols.length ? `<div class="hj-grid hj-n${cols.length}">${cols.join('')}</div>` : '') + `<div class="hj-hrow">${habs}</div>`
+return watchHTML(H) + (show('manha') ? prontidaoHTML(H) : '') + (cols.length ? `<div class="hj-grid hj-n${cols.length}">${cols.join('')}</div>` : '') + `<div class="hj-hrow">${habs}</div>`
 + (all ? '' : `<p class="note">Mostrando só o momento atual. Use “Ver o dia inteiro” para os três momentos.</p>`);
 }
 
@@ -3738,12 +3846,12 @@ const idbSet = async (k, v) => { try { const d = await idb(); await new Promise(
 const idbClear = () => new Promise(res => { try { const r = indexedDB.deleteDatabase(IDB); r.onsuccess = r.onerror = r.onblocked = () => res(); } catch { res(); } });
 
 async function load(uid, force) {
-const key = 'fb10_' + uid;
+const key = 'fb11_' + uid;
 gate('Verificando atualizações…', {spin: true});
 const meta = (await get(ref(db, 'garmin/meta'))).val() || {};
 const cache = force ? null : await idbGet(key);
 if (cache && cache.meta && cache.meta.ultimaExecucao === meta.ultimaExecucao) { cache.meta = meta; return cache; }
-const parts = ['daily', 'sleep', 'activities', 'intraday', 'profile', 'weight', 'fit'], out = {meta};
+const parts = ['daily', 'sleep', 'activities', 'intraday', 'profile', 'weight', 'fit', 'hrv'], out = {meta};
 let n = 0;
 await Promise.all(parts.map(async p => { out[p] = (await get(ref(db, 'garmin/' + p))).val() || {}; gate(`Baixando dados… ${++n}/${parts.length}`, {spin: true}); }));
 await idbSet(key, out);
