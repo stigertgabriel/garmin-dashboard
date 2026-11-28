@@ -642,6 +642,17 @@ dialog.inst{max-width:440px;padding:18px 20px}
 .pr-r b{font-size:13.5px;display:block}.pr-r span{font-size:12px;color:var(--muted)}
 .pr-v{text-align:right;font-weight:700;font-size:15px;white-space:nowrap}.pr-v small{display:block;font:600 10.5px Inter,sans-serif;color:#8A5A00;background:#FFF4D6;border-radius:999px;padding:1px 7px;margin-top:2px}
 .pr-f{font-size:13px;line-height:1.55;margin:8px 0 0;color:var(--ink2)}
+.ng-head{display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:flex-start}
+.ng-k{display:flex;gap:16px;flex-wrap:wrap;font-size:12.5px;color:var(--muted)}.ng-k b{font:700 15px var(--mono);color:var(--ink);display:block}
+.sc-wrap{display:grid;grid-template-columns:150px 1fr;gap:14px;align-items:center}
+.sc-big{text-align:center}.sc-big b{font:700 44px var(--mono);display:block;line-height:1}.sc-big span{font-size:13px;font-weight:700}
+.sc-subs{display:flex;flex-wrap:wrap;gap:6px}
+.sc-sub{border:1px solid var(--line);border-left:4px solid var(--qc);border-radius:10px;padding:5px 9px;font-size:12px;min-width:104px}
+.sc-sub b{display:block;font-size:12.5px}.sc-sub i{font-style:normal;color:var(--qc);font-weight:600}
+.sc-ind{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin-top:10px}
+.sc-ind>div{background:var(--bg);border-radius:10px;padding:6px 9px}.sc-ind span{display:block;font-size:11px;color:var(--muted)}.sc-ind b{font:700 15px var(--mono)}
+@media (max-width:900px){.sc-ind{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media (max-width:640px){.sc-wrap{grid-template-columns:minmax(0,1fr)}.sc-ind{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -723,7 +734,7 @@ dialog.inst{max-width:440px;padding:18px 20px}
 
 <script>
 /* =====================================================================
-Núcleo de dados · Diário de Treino v19
+Núcleo de dados · Diário de Treino v21
 Converte o banco do Firebase (Garmin Personal API) no formato do
 dashboard original e recalcula Recuperação · Esforço · Sono e as
 Descobertas, com as mesmas fórmulas documentadas na tela.
@@ -2933,7 +2944,61 @@ const oxHTML = `<div class="tablewrap"><table class="tin" style="margin-top:8px"
 <tr><td>🫁 SpO₂ (%)</td><td>${nf(ox.lo)}</td><td>${nf(ox.me, 1)}</td><td>${nf(ox.hi)}</td><td>${rng3(Ls.spo2Min, Ls.spo2, Ls.spo2Max)}</td></tr>
 <tr><td>💨 Respiração (rpm)</td><td>${nf(rp.lo)}</td><td>${nf(rp.me, 1)}</td><td>${nf(rp.hi)}</td><td>${rng3(Ls.respMin, Ls.resp, Ls.respMax)}</td></tr></table></div>
 <p class="note">SpO₂ medido no pulso é sensível a movimento e posição: olhe a média de várias noites. Quedas repetidas abaixo de 90% merecem conversa com um médico.</p>`;
+// v21 · P2: gráfico da noite (FC, HRV e Body Battery) e nota do sono com subnotas
+const ndS = sleepMap[d.date];
+const ND = (() => {
+const s = ndS; if (!s || !s.start || !s.end) return null;
+const ds = d.date, dPrev = iso(addD(ymd(ds), -1));
+const mOf = ts => { const t = new Date(ts), m = t.getUTCHours() * 60 + t.getUTCMinutes(); return t.toISOString().slice(0, 10) === ds ? 1440 + m : m; };
+const a = mOf(s.start), b = mOf(s.end); if (b <= a) return null;
+const lo = Math.floor((a - 20) / 2) * 2, hi = Math.ceil((b + 20) / 2) * 2, N = (hi - lo) / 2 + 1, idx = m => Math.round((m - lo) / 2);
+const hr = new Array(N).fill(null), bb = new Array(N).fill(null), hv = new Array(N).fill(null);
+[[dPrev, 0], [ds, 1440]].forEach(([k, off]) => { const dd = D.intraday && D.intraday[k]; if (!dd) return; const t0 = pd(k).getTime();
+(dd.hr || []).forEach(([t, v]) => { const i = idx(off + (t - t0) / 60000); if (i >= 0 && i < N) hr[i] = v; });
+(dd.bb || []).forEach(([t, v]) => { const i = idx(off + (t - t0) / 60000); if (i >= 0 && i < N) bb[i] = v; }); });
+const H = (D.hrv || {})[ds];
+((H && H.leituras) || []).forEach(p => { if (!p || p[1] == null) return; const [h, mi] = String(p[0]).split(':').map(Number); if (!isFinite(h)) return; let m = h * 60 + (mi || 0); if (h < 12) m += 1440; const i = idx(m); if (i >= 0 && i < N) hv[i] = p[1]; });
+const in_ = arr => arr.filter((v, i) => v != null && i >= idx(a) && i <= idx(b));
+const hrIn = in_(hr), hvIn = in_(hv);
+return {lo, N, hr, bb, hv, a, b, ia: idx(a), ib: idx(b), H, hrIn, hvIn, has: {hr: hrIn.length > 0, bb: bb.some(v => v != null), hv: hvIn.length > 0}};
+})();
+const nightHTML = !ndS ? '' : `<div class="card" style="margin-top:10px"><div class="ng-head"><div><h3>🌙 A noite em gráfico · ${fdy(pd(d.date))}</h3>
+<p class="q" style="margin:0">${ND ? `Dormiu ${hhmm(ND.a % 1440)} · acordou ${hhmm(ND.b % 1440)}. FC e Body Battery a cada 2 min; HRV pelas leituras da noite do Venu 4.` : 'Sem horário de início e fim para esta noite.'}</p></div>
+${ND ? `<div class="ng-k"><div>FC mín.<b>${ND.hrIn.length ? Math.min(...ND.hrIn) + ' bpm' : '–'}</b></div><div>FC média<b>${ND.hrIn.length ? nf(avg(ND.hrIn)) + ' bpm' : '–'}</b></div><div>HRV da noite<b>${ND.H ? nf(ND.H.last) + ' ms' : '–'}</b></div><div>HRV pico 5 min<b>${ND.H && ND.H.high5 ? nf(ND.H.high5) + ' ms' : '–'}</b></div></div>` : ''}</div>
+${ND && (ND.has.hr || ND.has.bb || ND.has.hv) ? `<div class="chart" id="cpNight"></div><div class="legend"><span><i style="background:var(--hr)"></i>FC (bpm)</span><span><i style="background:var(--hrv)"></i>HRV (ms)</span><span><i style="background:var(--bb)"></i>Body Battery</span><span><i style="background:rgba(109,88,214,.25);width:10px;height:10px"></i>período de sono</span></div>`
+: `<div class="empty">${ND ? 'Sem séries para esta noite: FC e Body Battery ficam guardados só para as últimas 14 noites, e a HRV existe a partir de 10/11 (Venu 4).' : ''}</div>`}
+<p class="note">A Garmin não libera as fases do sono minuto a minuto pela API oficial: as fases aparecem só em totais (barra abaixo). As séries de FC, HRV e Body Battery são medidas reais da noite.</p></div>`;
+const QL = {EXCELLENT: ['excelente', '#16977A'], GOOD: ['bom', '#16977A'], FAIR: ['razoável', '#C98A00'], POOR: ['ruim', '#D43F55']};
+const SUBN = [['totalDuration', 'Duração'], ['deepPercentage', 'Profundo'], ['lightPercentage', 'Leve'], ['remPercentage', 'REM'], ['awakeCount', 'Despertares'], ['stress', 'Estresse no sono'], ['restlessness', 'Inquietação']];
+const qOf = k => QL[String(k || '').toUpperCase()] || null;
+const human = t => t ? String(t).toLowerCase().replace(/_/g, ' ').replace(/^./, c => c.toUpperCase()) : '';
+const scoreHTML = !ndS || ndS.score == null ? '' : (() => {
+const q = qOf(ndS.scoreQ) || (ndS.score >= 90 ? QL.EXCELLENT : ndS.score >= 80 ? QL.GOOD : ndS.score >= 60 ? QL.FAIR : QL.POOR), sc = ndS.scores || {};
+const subs = SUBN.filter(([k]) => sc[k]).map(([k, l]) => { const o = sc[k], qq = qOf(o.qualifierKey) || ['–', '#8F959E'];
+return `<div class="sc-sub" style="--qc:${qq[1]}"><b>${l}</b>${o.value != null ? nf(o.value) + (/Percentage/.test(k) ? '%' : '') + ' · ' : ''}<i>${qq[0]}</i></div>`; }).join('');
+const s30 = SLEEP.filter(x => x.score != null && x.date <= d.date).slice(-30).map(x => x.score), m30 = avg(s30.slice(0, -1));
+const bd = {NONE: 'nenhum', LOW: 'baixo', MODERATE: 'moderado', HIGH: 'alto'}[String(ndS.breath || '').toUpperCase()] || (ndS.breath ? human(ndS.breath) : '–');
+return `<div class="card" style="margin-top:10px"><h3>🏅 Nota do sono da Garmin</h3><div class="sc-wrap">
+<div class="sc-big"><b style="color:${q[1]}">${ndS.score}</b><span style="color:${q[1]}">${q[0]}</span>${m30 != null ? `<div class="q" style="margin:4px 0 0">sua média ${nf(m30)} (${s30.length - 1} noites)</div>` : ''}</div>
+<div><div class="sc-subs">${subs || '<span class="q">Subnotas indisponíveis nesta noite.</span>'}</div>
+${ndS.gFeedback ? `<p class="q" style="margin:8px 0 0">💬 Garmin: ${esc(human(ndS.gFeedback))}</p>` : ''}</div></div>
+<div class="sc-ind"><div><span>Despertares</span><b>${ndS.awakeCount ?? '–'}</b></div><div><span>Estresse no sono</span><b>${ndS.avgStress != null ? nf(ndS.avgStress, 1) : '–'}</b></div>
+<div><span>FC média no sono</span><b>${ndS.avgHR != null ? nf(ndS.avgHR) + ' bpm' : '–'}</b></div><div><span>Distúrbio respiratório</span><b>${bd}</b></div>
+<div><span>Cochilos do dia</span><b>${ndS.nap ? hm(ndS.nap) : '0'}</b></div></div></div>`;
+})();
+function drawNight(B, X) {
+const box = B.querySelector('#cpNight'); if (!box || !X) return;
+const xs = Array.from({length: X.N}, (_, i) => X.lo + 2 * i);
+const fill = arr => { let l = null; return arr.map(v => v != null ? (l = v) : l); };
+chart(box, {x: xs, kind: 'time', height: 230, yMin: 0, vbands: [{from: X.ia, to: X.ib, label: '😴 sono', color: 'rgba(109,88,214,.10)', text: '#6D58D6'}],
+xLabel: v => hhmm(((v % 1440) + 1440) % 1440), tipTitle: i => hhmm(((xs[i] % 1440) + 1440) % 1440),
+series: [{name: 'Body Battery', color: css('--bb'), values: X.has.bb ? fill(X.bb) : X.bb, type: 'line', width: 1.8, area: true, fmt: v => nf(v)},
+{name: 'FC', color: css('--hr'), values: X.hr, type: 'line', width: 1.6, fmt: v => v + ' bpm'},
+{name: 'HRV', color: css('--hrv'), values: X.hv, type: 'line', width: 2.2, connect: true, fmt: v => v + ' ms'},
+{name: 'HRV leitura', color: css('--hrv'), values: X.hv, type: 'dots', r: 2.6, noTip: true}]});
+}
 B.innerHTML = `<h3 style="margin:0 0 2px">Estou dormindo bem?</h3><p class="q">${sqNote}</p><div class="grid g3 cp-sq">${sqK}</div>
+${nightHTML}${scoreHTML}
 <div class="rv" style="margin-top:10px"><div class="card bigring" id="cpRing"></div>
 <div class="card"><h3>De onde vem a necessidade</h3><table class="need">${n.src === 'garmin' ? `<tr class="tot"><td style="font-family:inherit">Necessidade da Garmin (principal)</td><td>${hm(n.garmin)}</td></tr><tr><td colspan="2" style="font-family:inherit;color:var(--muted);font-size:12px;text-align:left;padding-top:8px!important">Fórmula Whoop, só para comparação:</td></tr>` : ''}
 <tr><td style="font-family:inherit">Base (${n.baseMode === 'mediana' ? 'sua mediana' : n.baseMode === 'fixa' ? 'valor fixo' : 'padrão'})</td><td>${hm(n.base)}</td></tr>
@@ -2981,6 +3046,7 @@ const bn = SLEEP.filter(s => s.start && s.end && pd(s.date) > addD(TODAY, -60));
 if (bn.length) { const bs = bn.map(s => minOfDay(s.start)), wsx = bn.map(s => minOfDay(s.end));
 chart(B.querySelector('#cpBed'), {x: bn.map(s => pd(s.date)), yFmt: hhmm, height: 180, tipExtra: k => row('Dormiu', hhmm(bs[k])) + row('Acordou', hhmm(wsx[k])) + row('Total', hm(bn[k].total)),
 series: [{name: 'Dormiu', color: css('--sleep'), values: bs, type: 'dots', r: 3.5, noTip: true}, {name: 'Acordou', color: css('--stress'), values: wsx, type: 'dots', r: 3.5, noTip: true}]}); }
+drawNight(B, ND);
 bindStrip(B, 'cpNight');
 }
 function cpTreinos(B) {
@@ -3434,16 +3500,24 @@ const thr = dd.rhr + 0.3 * (P.hrMax - dd.rhr), t0 = pd(k).getTime();
 const mm = ts => { const d = new Date(ts); return d.toISOString().slice(0, 10) === k ? d.getUTCHours() * 60 + d.getUTCMinutes() : null; };
 const s0 = sleepMap[k], s1 = sleepMap[iso(addD(ymd(k), 1))];
 const wake = s0 && s0.end ? (mm(s0.end) ?? 0) : 0, bed = s1 && s1.start ? (mm(s1.start) ?? 1440) : 1440;
-let all = 0, high = 0;
-dd.hr.forEach(([t, v]) => { const mi = (t - t0) / 60000; if (mi < wake || mi >= bed) return; all++; if (v >= thr) high++; });
+// v21: janelas de treino e cochilo registradas pela Garmin (eventos do Body Battery) saem do cálculo
+const k0 = Date.UTC(+k.slice(0, 4), +k.slice(5, 7) - 1, +k.slice(8, 10));
+const evW = (x.bbEvents || []).filter(e => e && /ACTIVITY|EXERCISE|NAP/i.test(e.eventType || '') && e.eventStartTimeGmt && e.durationInMilliseconds).map(e => {
+const g = Date.parse(String(e.eventStartTimeGmt).replace(/\.\d+$/, '') + 'Z'), o = +e.timezoneOffset;
+const off = !isFinite(o) || o === 0 ? -180 : Math.abs(o) > 1000 ? o / 60000 : o;
+const a = (g - k0) / 60000 + off; return [a, a + e.durationInMilliseconds / 60000];
+}).filter(w => isFinite(w[0]));
+let all = 0, high = 0, ex = 0;
+dd.hr.forEach(([t, v]) => { const mi = (t - t0) / 60000; if (mi < wake || mi >= bed) return; if (evW.some(([a, b]) => mi >= a && mi < b)) { ex += 2; return; } all++; if (v >= thr) high++; });
 if (all < 200) return null;
-return Math.max(0, high * 2 - x.activeDur / 60);
+return {v: Math.max(0, high * 2 - Math.max(0, x.activeDur / 60 - ex)), ex};
 };
-const v = calc(ds); if (v == null) return null;
-const hist = []; for (let i = 1; i <= 14; i++) { const w = calc(iso(addD(ymd(ds), -i))); if (w != null) hist.push(w); }
+const c0 = calc(ds); if (c0 == null) return null;
+const v = c0.v;
+const hist = []; for (let i = 1; i <= 14; i++) { const w = calc(iso(addD(ymd(ds), -i))); if (w != null) hist.push(w.v); }
 const md = hist.length >= 3 ? med(hist) : null;
 const st = v < 30 || (md != null && v <= md + 10) ? 'ok' : v >= 60 && (md == null || v >= md + 30) ? 'bad' : 'att';
-return {min: v, med: md, st, n: hist.length};
+return {min: v, med: md, st, n: hist.length, ex: c0.ex};
 }
 function prontidaoHTML(H) {
 const ds = H.ds, r = H.r, x = dayMap[ds] || {}, sl = sleepMap[ds], hv = r && r.hrv, rows = [];
@@ -3463,7 +3537,7 @@ rows.push({st: pf >= 95 ? 'ok' : pf >= 80 ? 'att' : 'bad', i: '😴', t: 'Sono �
 c: `${f0(pf)}% ${r.need.src === 'garmin' ? 'da necessidade calculada pela Garmin' : 'da necessidade (fórmula)'}${sl && sl.score != null ? ` · nota do sono ${sl.score}` : ''}`}); }
 const fe = elevRest(iso(addD(ymd(ds), -1)));
 if (fe) rows.push({st: fe.st, i: '🫀', t: 'FC elevada sem movimento (ontem)', v: `≈ ${nf(fe.min)} min`,
-c: fe.med != null ? `seu normal ≈ ${nf(fe.med)} min · ${fe.n} dias` : 'base ainda curta', tag: 'estimativa'});
+c: (fe.med != null ? `seu normal ≈ ${nf(fe.med)} min · ${fe.n} dias` : 'base ainda curta') + (fe.ex ? ` · ${nf(fe.ex)} min de treino/cochilo da Garmin excluídos` : ''), tag: 'estimativa'});
 if (!rows.length) return '';
 const nn = sl && sl.nextNeed, b0 = nn && nn.recommendedBedtimeStartMins, b1 = nn && nn.recommendedBedtimeEndMins;
 const bed = b0 != null ? `🛏️ Hoje a Garmin recomenda deitar entre <b>${hhmm(b0 % 1440)}</b>${b1 != null ? ` e <b>${hhmm(b1 % 1440)}</b>` : ''}${nn.actual ? ` · necessidade da próxima noite ${hm(nn.actual * 60)}` : ''}.` : '';
